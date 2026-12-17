@@ -1,0 +1,79 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract source archive if uploaded as zip
+        run: |
+          if [ ! -f "settings.gradle.kts" ] && [ -f "BackTapScreenshot-src.zip" ]; then
+            unzip -o BackTapScreenshot-src.zip
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Ensure Android 35 SDK & Build Tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Compile Signed Installable Debug APK
+        run: |
+          if [ -f "settings.gradle.kts" ]; then
+            gradle assembleDebug --no-daemon --stacktrace
+          elif [ -f "BackTapScreenshot/settings.gradle.kts" ]; then
+            gradle -p BackTapScreenshot assembleDebug --no-daemon --stacktrace
+          else
+            echo "Error: settings.gradle.kts not found in root or BackTapScreenshot/"
+            exit 1
+          fi
+
+      - name: Collect APK
+        run: |
+          mkdir -p dist
+          APK_PATH=$(find . -path "*/outputs/apk/debug/*.apk" | head -n 1)
+          echo "Found built APK: $APK_PATH"
+          cp "$APK_PATH" dist/BackTapScreenshot-v1.0.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BackTapScreenshot-APK
+          path: dist/BackTapScreenshot-v1.0.apk
+
+      - name: Publish Direct APK to GitHub Releases
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: "敲击后背截图 v1.0 (Build #${{ github.run_number }})"
+          body: |
+            云端自动编译完成！
+            直接在下方 **Assets** 点击 **`BackTapScreenshot-v1.0.apk`** 即可下载并安装到安卓手机（Android 9.0 ~ Android 16+）。
+          files: dist/BackTapScreenshot-v1.0.apk
